@@ -1,3 +1,5 @@
+## Update to Minecraft 26.4
+
 ### Scarecrows' Territory 1.1.12
 - Fixed tracked scarecrows for client levels never being cleared
 

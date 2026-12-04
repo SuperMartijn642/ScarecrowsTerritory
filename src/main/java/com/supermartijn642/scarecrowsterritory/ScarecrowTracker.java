@@ -58,7 +58,7 @@ public class ScarecrowTracker {
 
     private void onWorldTick(Level level){
         if(!ScarecrowsTerritoryConfig.passiveMobSpawning.get() || level.isClientSide()
-            || !(level instanceof ServerLevel) || level.isDebug())
+            || !(level instanceof ServerLevel) || ((ServerLevel)level).getServer().getWorldData().isDebugWorld())
             return;
 
         if(!((ServerLevel)level).getGameRules().get(GameRules.SPAWN_MOBS))

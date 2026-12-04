@@ -9,7 +9,7 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluids;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -41,12 +41,12 @@ public class ScarecrowBlockEntity extends BaseBlockEntity {
             // other half
             BlockPos pos2 = state.getValue(ScarecrowBlock.BOTTOM) ? this.worldPosition.above() : this.worldPosition.below();
             BlockState state2 = this.level.getBlockState(pos2);
-            if(state2.getBlock() instanceof ScarecrowBlock || state2.isAir() || state2.getFluidState().getType().isSame(Fluids.WATER)){
+            if(state2.getBlock() instanceof ScarecrowBlock || state2.isAir() || state2.getFluidState().is(FluidTags.WATER)){
                 this.level.setBlockAndUpdate(pos2,
                     this.type.blocks.get(dye).defaultBlockState()
                         .setValue(HorizontalDirectionalBlock.FACING, state.getValue(HorizontalDirectionalBlock.FACING))
                         .setValue(ScarecrowBlock.BOTTOM, !state.getValue(ScarecrowBlock.BOTTOM))
-                        .setValue(ScarecrowBlock.WATERLOGGED, state2.getFluidState().getType().isSame(Fluids.WATER))
+                        .setValue(ScarecrowBlock.WATERLOGGED, state2.getFluidState().is(FluidTags.WATER))
                 );
             }
         }

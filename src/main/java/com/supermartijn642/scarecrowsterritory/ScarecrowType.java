@@ -12,9 +12,10 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.MapColor;
 
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -77,7 +78,7 @@ public enum ScarecrowType {
     public BlockProperties getBlockProperties(DyeColor color){
         switch(this){
             case PRIMITIVE:
-                return BlockProperties.create().mapColor(color.getMapColor()).sound(SoundType.WOOL).destroyTime(0.5f).explosionResistance(0.5f);
+                return BlockProperties.create().mapColor(MapColor.DYE_TO_DEFAULT_COLOR.pick(color)).sound(BlockSoundSets.WOOL).destroyTime(0.5f).explosionResistance(0.5f);
         }
         return BlockProperties.create().air();
     }

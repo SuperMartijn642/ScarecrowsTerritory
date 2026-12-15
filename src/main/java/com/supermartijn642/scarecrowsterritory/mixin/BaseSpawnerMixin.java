@@ -5,8 +5,8 @@ import com.supermartijn642.scarecrowsterritory.ScarecrowsTerritoryConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BaseSpawner;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -17,13 +17,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(BaseSpawner.class)
 public class BaseSpawnerMixin {
 
+    @Shadow
+    private int requiredPlayerRange;
+
     @Inject(
         method = "isNearPlayer",
         at = @At("RETURN"),
         cancellable = true
     )
     private void isNearPlayer(Level level, BlockPos pos, CallbackInfoReturnable<Boolean> ci){
-        if(!ci.getReturnValue() && ScarecrowTracker.get(level).isScarecrowInRange(level, Vec3.atCenterOf(pos), ScarecrowsTerritoryConfig.loadSpawnerRange.get()))
-            ci.setReturnValue(true);
+        if(!ci.getReturnValue() && ScarecrowsTerritoryConfig.loadSpawners.get()){
+            ScarecrowTracker scarecrows = ScarecrowTracker.get(level);
+            if(!scarecrows.isEmpty())
+                ci.setReturnValue(scarecrows.hasScarecrowWithin(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, this.requiredPlayerRange));
+        }
     }
 }

@@ -1,216 +1,241 @@
 package com.supermartijn642.scarecrowsterritory;
 
-import net.minecraft.block.BlockState;
+import com.supermartijn642.scarecrowsterritory.mixin.ServerChunkProviderAccessor;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.entity.*;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.util.WeightedRandom;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.registry.Registry;
-import net.minecraft.world.World;
+import net.minecraft.world.GameRules;
+import net.minecraft.world.WorldType;
 import net.minecraft.world.biome.Biome;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.gen.ChunkGenerator;
+import net.minecraft.world.gen.Heightmap;
 import net.minecraft.world.server.ServerChunkProvider;
 import net.minecraft.world.server.ServerWorld;
-import net.minecraft.world.server.TicketManager;
 import net.minecraft.world.spawner.WorldEntitySpawner;
+import net.minecraftforge.common.ForgeHooks;
+import net.minecraftforge.event.ForgeEventFactory;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.Objects;
-import java.util.Random;
+import java.util.List;
 
 /**
  * Created 1/14/2021 by SuperMartijn642
  */
 public class MobSpawningUtil {
 
-    private static final Field distanceManager;
+    private static final EntityClassification[] SPAWNING_CATEGORIES = {EntityClassification.MONSTER, EntityClassification.CREATURE, EntityClassification.AMBIENT, EntityClassification.WATER_CREATURE};
+    // Vanilla's despawn distance in 1.14
+    private static final int DESPAWN_DISTANCE = 128;
 
-    private static final Method getRandomPosWithin;
-    private static final Method getSpawnList;
-    private static final Method getSpawnList2;
+    // Only used on the server thread
+    private static final BlockPos.MutableBlockPos START_POS = new BlockPos.MutableBlockPos();
+    private static final BlockPos.MutableBlockPos SPAWN_POS = new BlockPos.MutableBlockPos();
 
-    static{
-        distanceManager = ReflectionUtil.findField(ServerChunkProvider.class, "field_217240_d");
+    public static void spawnMobs(ServerWorld level){
+        if(!ScarecrowsTerritoryConfig.passiveMobSpawning.get())
+            return;
+        ScarecrowTracker scarecrows = ScarecrowTracker.get(level);
+        if(scarecrows.isEmpty()
+            || level.getGeneratorType() == WorldType.DEBUG_ALL_BLOCK_STATES
+            || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))
+            return;
 
-        getRandomPosWithin = ReflectionUtil.findMethod(WorldEntitySpawner.class, "func_222262_a", World.class, Chunk.class);
-        getSpawnList = ReflectionUtil.findMethod(WorldEntitySpawner.class, "getSpawnList", ChunkGenerator.class, EntityClassification.class, Random.class, BlockPos.class, World.class);
-        getSpawnList2 = ReflectionUtil.findMethod(WorldEntitySpawner.class, "getSpawnList", ChunkGenerator.class, EntityClassification.class, Biome.SpawnListEntry.class, BlockPos.class, World.class);
-    }
-
-    /**
-     * {@link ServerChunkProvider#distanceManager}
-     */
-    private static TicketManager getDistanceManager(ServerChunkProvider serverChunkProvider){
-        try{
-            return (TicketManager)distanceManager.get(serverChunkProvider);
-        }catch(Exception e){
-            e.printStackTrace();
-            return null;
+        // Determine which categories may spawn, the same as ServerChunkProvider#tickChunks
+        ServerChunkProvider chunkSource = level.getChunkSource();
+        boolean spawnEnemies = ((ServerChunkProviderAccessor)chunkSource).getSpawnEnemies();
+        boolean spawnFriendlies = ((ServerChunkProviderAccessor)chunkSource).getSpawnFriendlies();
+        boolean spawnPersistent = level.getGameTime() % 400L == 0L;
+        int categories = 0;
+        for(EntityClassification category : SPAWNING_CATEGORIES){
+            if((!category.isFriendly() || spawnFriendlies) && (category.isFriendly() || spawnEnemies) && (!category.isPersistent() || spawnPersistent))
+                categories |= 1 << category.ordinal();
         }
-    }
+        if(categories == 0)
+            return;
 
-    /**
-     * {@link WorldEntitySpawner#getSpawnList(ChunkGenerator, EntityClassification, Random, BlockPos, World)}
-     */
-    private static Biome.SpawnListEntry getSpawnList(ChunkGenerator<?> chunkGenerator, EntityClassification classification, Random random, BlockPos pos, World level){
-        try{
-            return (Biome.SpawnListEntry)getSpawnList.invoke(null, chunkGenerator, classification, random, pos, level);
-        }catch(Exception e){
-            e.printStackTrace();
-            return null;
-        }
-    }
+        double range = ScarecrowsTerritoryConfig.passiveMobRange.get();
+        LongArrayList chunks = scarecrows.getSpawnChunks(range);
+        if(chunks.isEmpty())
+            return;
+        int start = level.random.nextInt(chunks.size());
+        for(int i = 0; i < chunks.size(); i++){
+            long chunkPos = chunks.getLong((start + i) % chunks.size());
+            int chunkX = ScarecrowTracker.getChunkX(chunkPos), chunkZ = ScarecrowTracker.getChunkZ(chunkPos);
+            Chunk chunk = chunkSource.getChunkNow(chunkX, chunkZ);
+            if(chunk == null || !canSpawnEntitiesInChunk(level, chunk.getPos()))
+                continue;
 
-    /**
-     * {@link WorldEntitySpawner#getSpawnList(ChunkGenerator, EntityClassification, Biome.SpawnListEntry, BlockPos, World)}
-     */
-    private static boolean getSpawnList(ChunkGenerator<?> chunkGenerator, EntityClassification classification, Biome.SpawnListEntry spawnListEntry, BlockPos pos, World level){
-        try{
-            return (boolean)getSpawnList2.invoke(null, chunkGenerator, classification, spawnListEntry, pos, level);
-        }catch(Exception e){
-            e.printStackTrace();
-            return false;
-        }
-    }
-
-    /**
-     * {@link WorldEntitySpawner#getRandomPosWithin(World, Chunk)}
-     */
-    private static BlockPos getRandomPosWithin(World level, Chunk chunk){
-        try{
-            return (BlockPos)getRandomPosWithin.invoke(null, level, chunk);
-        }catch(Exception e){
-            e.printStackTrace();
-            return null;
-        }
-    }
-
-    /**
-     * {@link WorldEntitySpawner#spawnForChunk(ServerWorld, Chunk, WorldEntitySpawner.EntityDensityManager, boolean, boolean, boolean)}
-     */
-    public static void spawnEntitiesInChunk(ServerWorld level, Chunk chunk, boolean spawnPassives, boolean spawnHostiles, boolean spawnAnimals){
-        level.getProfiler().push("spawner");
-
-        for(EntityClassification classification : EntityClassification.values()){
-            if(classification != EntityClassification.MISC &&
-                (spawnPassives || !classification.isFriendly()) &&
-                (spawnHostiles || classification.isFriendly()) &&
-                (spawnAnimals || !classification.isPersistent()) &&
-                canSpawnForCategory(classification, level)){
-
-                spawnCategoryForChunk(classification, level, chunk);
+            for(EntityClassification category : SPAWNING_CATEGORIES){
+                if((categories & (1 << category.ordinal())) != 0)
+                    spawnCategoryForChunk(category, level, chunk, scarecrows, range);
             }
         }
-
-        level.getProfiler().pop();
     }
 
     /**
-     * {@link WorldEntitySpawner#spawnCategoryForChunk(EntityClassification, ServerWorld, Chunk, BlockPos)}
+     * {@link WorldEntitySpawner#spawnCategoryForChunk(EntityClassification, net.minecraft.world.World, Chunk, BlockPos)}
      */
-    private static void spawnCategoryForChunk(EntityClassification classification, ServerWorld level, Chunk chunk){
-        BlockPos blockpos = getRandomPosWithin(level, chunk);
-        if(blockpos != null && blockpos.getY() >= 1){
-            spawnCategoryForPosition(classification, level, chunk, blockpos);
-        }
+    private static void spawnCategoryForChunk(EntityClassification category, ServerWorld level, Chunk chunk, ScarecrowTracker scarecrows, double range){
+        BlockPos start = getRandomPosWithin(level, chunk);
+        if(start.getY() < 1)
+            return;
+
+        // Only spawn when the position is inside a scarecrow's area which hasn't reached its mob cap
+        ScarecrowBlockEntity scarecrow = scarecrows.findSpawnArea(level, start, range, category);
+        if(scarecrow != null)
+            spawnCategoryForPosition(category, level, chunk, start, scarecrows, scarecrow, range);
     }
 
     /**
-     * {@link WorldEntitySpawner#spawnCategoryForChunk(EntityClassification, ServerWorld, Chunk, BlockPos)}
+     * {@link WorldEntitySpawner#spawnCategoryForChunk(EntityClassification, net.minecraft.world.World, Chunk, BlockPos)}
      */
-    private static void spawnCategoryForPosition(EntityClassification classification, ServerWorld level, Chunk chunk, BlockPos pos){
-        ChunkGenerator<?> chunkgenerator = level.getChunkSource().getGenerator();
-        int y = pos.getY();
-        BlockState blockstate = chunk.getBlockState(pos);
-        if(!blockstate.isRedstoneConductor(chunk, pos)){
-            BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
-            int entitiesSpawned = 0;
+    private static void spawnCategoryForPosition(EntityClassification category, ServerWorld level, Chunk chunk, BlockPos start, ScarecrowTracker scarecrows, ScarecrowBlockEntity scarecrow, double range){
+        ChunkGenerator<?> generator = level.getChunkSource().getGenerator();
+        if(chunk.getBlockState(start).isRedstoneConductor(chunk, start))
+            return;
 
-            // try spawning a group 3 times
-            for(int k = 0; k < 3; ++k){
-                int spawnX = pos.getX();
-                int spawnZ = pos.getZ();
-                Biome.SpawnListEntry spawner = null;
-                ILivingEntityData entityData = null;
-                int groupSize = MathHelper.ceil(Math.random() * 4.0D);
-                int entitiesInGroup = 0;
+        BlockPos scarecrowPos = scarecrow.getBlockPos();
+        double scarecrowX = scarecrowPos.getX() + 0.5, scarecrowY = scarecrowPos.getY(), scarecrowZ = scarecrowPos.getZ() + 0.5;
+        int startX = start.getX(), y = start.getY(), startZ = start.getZ();
+        BlockPos.MutableBlockPos pos = SPAWN_POS;
+        int clusterSize = 0;
 
-                // try spawning entities in the group
-                for(int i2 = 0; i2 < groupSize; ++i2){
-                    spawnX += level.random.nextInt(6) - level.random.nextInt(6);
-                    spawnZ += level.random.nextInt(6) - level.random.nextInt(6);
-                    spawnPos.set(spawnX, y, spawnZ);
-                    double spawnXCenter = (double)spawnX + 0.5D;
-                    double spawnZCenter = (double)spawnZ + 0.5D;
+        // Try spawning a group 3 times
+        for(int groupCount = 0; groupCount < 3; groupCount++){
+            int x = startX;
+            int z = startZ;
+            Biome.SpawnListEntry spawnData = null;
+            ILivingEntityData groupData = null;
+            int max = MathHelper.ceil(Math.random() * 4.0D);
+            int groupSize = 0;
 
-                    if(level.getSharedSpawnPos().closerThan(new Vec3d(spawnXCenter, y, spawnZCenter), 24.0D))
-                        continue;
+            // Try spawning the entities in the group
+            for(int i = 0; i < max; i++){
+                x += level.random.nextInt(6) - level.random.nextInt(6);
+                z += level.random.nextInt(6) - level.random.nextInt(6);
+                // Every mob in the group must be inside the scarecrow's area
+                if(!ScarecrowTracker.isInArea(scarecrowPos, x, y, z, range) || !canSpawnInChunk(level, chunk, x, z))
+                    continue;
 
-                    if(!ScarecrowTracker.get(level).isScarecrowInRange(level, new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), ScarecrowsTerritoryConfig.passiveMobRange.get()))
-                        continue;
+                pos.set(x, y, z);
+                double spawnX = x + 0.5;
+                double spawnZ = z + 0.5;
+                // Use the distance to the nearest player or the scarecrow, whichever is closer
+                double distanceX = scarecrowX - spawnX, distanceY = scarecrowY - y, distanceZ = scarecrowZ - spawnZ;
+                double nearestDistanceSqr = distanceX * distanceX + distanceY * distanceY + distanceZ * distanceZ;
+                PlayerEntity nearestPlayer = level.getNearestPlayer(spawnX, y, spawnZ, -1.0, false);
+                if(nearestPlayer != null)
+                    nearestDistanceSqr = Math.min(nearestDistanceSqr, nearestPlayer.distanceToSqr(spawnX, y, spawnZ));
 
-                    ChunkPos chunkpos = new ChunkPos(spawnPos);
-                    if(!Objects.equals(chunkpos, chunk.getPos()) && !level.getChunkSource().isEntityTickingChunk(chunkpos))
-                        continue;
+                if(spawnData == null){
+                    spawnData = getSpawnList(generator, category, pos, level);
+                    if(spawnData == null)
+                        break;
 
-                    if(spawner == null){
-                        spawner = getSpawnList(chunkgenerator, classification, level.random, spawnPos, level);
-                        if(spawner == null)
-                            break;
-
-                        groupSize = spawner.minCount + level.random.nextInt(1 + spawner.maxCount - spawner.minCount);
-                    }
-
-                    if(spawner.type.getCategory() == EntityClassification.MISC)
-                        continue;
-
-                    EntityType<?> entityType = spawner.type;
-                    if(!entityType.canSummon() || !getSpawnList(chunkgenerator, classification, spawner, spawnPos, level))
-                        continue;
-
-                    EntitySpawnPlacementRegistry.PlacementType placementType = EntitySpawnPlacementRegistry.getPlacementType(entityType);
-                    if(WorldEntitySpawner.isSpawnPositionOk(placementType, level, spawnPos, entityType) && EntitySpawnPlacementRegistry.checkSpawnRules(entityType, level, SpawnReason.NATURAL, spawnPos, level.random) && level.noCollision(entityType.getAABB(spawnXCenter, y, spawnZCenter))){
-
-                        MobEntity entity;
-                        try{
-                            Entity e = entityType.create(level);
-                            if(!(e instanceof MobEntity)){
-                                throw new IllegalStateException("Trying to spawn a non-mob: " + Registry.ENTITY_TYPE.getKey(entityType));
-                            }
-
-                            entity = (MobEntity)e;
-                        }catch(Exception exception){
-                            System.err.println("Failed to create mob");
-                            exception.printStackTrace();
-                            return;
-                        }
-
-                        entity.getPersistentData().putBoolean("spawnedByScarecrow", true);
-                        entity.moveTo(spawnXCenter, y, spawnZCenter, level.random.nextFloat() * 360.0F, 0.0F);
-                        int canSpawn = net.minecraftforge.common.ForgeHooks.canEntitySpawn(entity, level, spawnXCenter, y, spawnZCenter, null, SpawnReason.NATURAL);
-                        if(canSpawn != -1 && (canSpawn == 1 || (entity.checkSpawnRules(level, SpawnReason.NATURAL) && entity.checkSpawnObstruction(level)))){
-                            if(!net.minecraftforge.event.ForgeEventFactory.doSpecialSpawn(entity, level, (float)spawnXCenter, (float)y, (float)spawnZCenter, null, SpawnReason.NATURAL))
-                                entityData = entity.finalizeSpawn(level, level.getCurrentDifficultyAt(entity.getCommandSenderBlockPosition()), SpawnReason.NATURAL, entityData, null);
-                            entitiesSpawned++;
-                            entitiesInGroup++;
-                            level.addFreshEntity(entity);
-                            if(entitiesSpawned >= net.minecraftforge.event.ForgeEventFactory.getMaxSpawnPackSize(entity))
-                                return;
-
-                            if(entity.isMaxGroupSizeReached(entitiesInGroup))
-                                break;
-                        }
-                    }
+                    max = spawnData.minCount + level.random.nextInt(1 + spawnData.maxCount - spawnData.minCount);
                 }
+
+                if(!isValidSpawnPositionForType(level, category, generator, spawnData, pos, nearestDistanceSqr))
+                    continue;
+
+                MobEntity mob;
+                try{
+                    Entity entity = spawnData.type.create(level);
+                    if(!(entity instanceof MobEntity))
+                        throw new IllegalStateException("Trying to spawn a non-mob: " + Registry.ENTITY_TYPE.getKey(spawnData.type));
+
+                    mob = (MobEntity)entity;
+                }catch(Exception e){
+                    ScarecrowsTerritory.LOGGER.warn("Failed to create a mob whilst spawning mobs near a scarecrow!", e);
+                    return;
+                }
+
+                mob.moveTo(spawnX, y, spawnZ, level.random.nextFloat() * 360.0F, 0.0F);
+                int canSpawn = ForgeHooks.canEntitySpawn(mob, level, spawnX, y, spawnZ, null, SpawnReason.NATURAL);
+                if(canSpawn == -1 || (canSpawn == 0 && !isValidPositionForMob(level, mob, nearestDistanceSqr)))
+                    continue;
+
+                if(!ForgeEventFactory.doSpecialSpawn(mob, level, (float)spawnX, (float)y, (float)spawnZ, null, SpawnReason.NATURAL))
+                    groupData = mob.finalizeSpawn(level, level.getCurrentDifficultyAt(mob.getCommandSenderBlockPosition()), SpawnReason.NATURAL, groupData, null);
+                clusterSize++;
+                groupSize++;
+                level.addFreshEntity(mob);
+                scarecrows.onMobSpawned(scarecrow, mob);
+                if(clusterSize >= ForgeEventFactory.getMaxSpawnPackSize(mob))
+                    return;
+
+                if(mob.isMaxGroupSizeReached(groupSize))
+                    break;
             }
         }
     }
 
-    private static boolean canSpawnForCategory(EntityClassification classification, ServerWorld level){
-        int spawnableChunks = Math.max(1, getDistanceManager(level.getChunkSource()).getNaturalSpawnChunkCount() / (17 * 17));
-        return level.getMobCategoryCounts().getInt(classification) < classification.getMaxInstancesPerChunk() * spawnableChunks;
+    private static boolean canSpawnEntitiesInChunk(ServerWorld level, ChunkPos chunkPos){
+        return level.getChunkSource().isEntityTickingChunk(chunkPos) && level.getWorldBorder().isWithinBounds(chunkPos);
+    }
+
+    private static boolean canSpawnInChunk(ServerWorld level, Chunk chunk, int x, int z){
+        int chunkX = x >> 4, chunkZ = z >> 4;
+        return (chunkX == chunk.getPos().x && chunkZ == chunk.getPos().z) || canSpawnEntitiesInChunk(level, new ChunkPos(chunkX, chunkZ));
+    }
+
+    /**
+     * Copy of the private getSpawnList in {@link WorldEntitySpawner}
+     */
+    private static Biome.SpawnListEntry getSpawnList(ChunkGenerator<?> generator, EntityClassification category, BlockPos pos, ServerWorld level){
+        List<Biome.SpawnListEntry> list = generator.getMobsAt(category, pos);
+        list = ForgeEventFactory.getPotentialSpawns(level, category, pos, list);
+        return list.isEmpty() ? null : WeightedRandom.getRandomItem(level.random, list);
+    }
+
+    /**
+     * Copy of the private getSpawnList in {@link WorldEntitySpawner} which checks whether the entry is allowed
+     */
+    private static boolean isSpawnListEntry(ChunkGenerator<?> generator, EntityClassification category, Biome.SpawnListEntry spawnData, BlockPos pos, ServerWorld level){
+        List<Biome.SpawnListEntry> list = generator.getMobsAt(category, pos);
+        list = ForgeEventFactory.getPotentialSpawns(level, category, pos, list);
+        return !list.isEmpty() && list.contains(spawnData);
+    }
+
+    /**
+     * The checks of {@link WorldEntitySpawner#spawnCategoryForChunk(EntityClassification, net.minecraft.world.World, Chunk, BlockPos)} before the mob is created
+     */
+    private static boolean isValidSpawnPositionForType(ServerWorld level, EntityClassification category, ChunkGenerator<?> generator, Biome.SpawnListEntry spawnData, BlockPos.MutableBlockPos pos, double nearestDistanceSqr){
+        EntityType<?> type = spawnData.type;
+        if(type.getCategory() == EntityClassification.MISC)
+            return false;
+        if(!type.canSpawnFarFromPlayer() && nearestDistanceSqr > DESPAWN_DISTANCE * DESPAWN_DISTANCE)
+            return false;
+        if(!type.canSummon() || !isSpawnListEntry(generator, category, spawnData, pos, level))
+            return false;
+        EntitySpawnPlacementRegistry.PlacementType placementType = EntitySpawnPlacementRegistry.getPlacementType(type);
+        if(!WorldEntitySpawner.isSpawnPositionOk(placementType, level, pos, type))
+            return false;
+        if(!EntitySpawnPlacementRegistry.checkSpawnRules(type, level, SpawnReason.NATURAL, pos, level.random))
+            return false;
+        return level.noCollision(type.getAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
+    }
+
+    private static boolean isValidPositionForMob(ServerWorld level, MobEntity mob, double nearestDistanceSqr){
+        if(nearestDistanceSqr > DESPAWN_DISTANCE * DESPAWN_DISTANCE && mob.removeWhenFarAway(nearestDistanceSqr))
+            return false;
+        return mob.checkSpawnRules(level, SpawnReason.NATURAL) && mob.checkSpawnObstruction(level);
+    }
+
+    /**
+     * {@link WorldEntitySpawner#getRandomPosWithin(net.minecraft.world.World, Chunk)}
+     */
+    private static BlockPos getRandomPosWithin(ServerWorld level, Chunk chunk){
+        ChunkPos chunkPos = chunk.getPos();
+        int x = chunkPos.getMinBlockX() + level.random.nextInt(16);
+        int z = chunkPos.getMinBlockZ() + level.random.nextInt(16);
+        int topEmptyY = chunk.getHeight(Heightmap.Type.WORLD_SURFACE, x, z) + 1;
+        int y = level.random.nextInt(topEmptyY + 1);
+        return START_POS.set(x, y, z);
     }
 }

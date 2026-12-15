@@ -1,30 +1,22 @@
 package com.supermartijn642.scarecrowsterritory;
 
-import com.supermartijn642.core.ClientUtils;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.LivingEntity;
+import com.supermartijn642.scarecrowsterritory.extensions.ScarecrowLevelExtension;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityClassification;
 import net.minecraft.entity.MobEntity;
-import net.minecraft.util.concurrent.TickDelayedTask;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.vector.Vector3d;
-import net.minecraft.world.Difficulty;
-import net.minecraft.world.GameRules;
-import net.minecraft.world.IWorld;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.IChunk;
 import net.minecraft.world.server.ServerWorld;
-import net.minecraft.world.spawner.WorldEntitySpawner;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.living.LivingSpawnEvent;
-import net.minecraftforge.event.world.BlockEvent;
-import net.minecraftforge.event.world.ChunkEvent;
-import net.minecraftforge.event.world.WorldEvent;
-import net.minecraftforge.eventbus.api.Event;
 
-import java.util.*;
 import java.util.function.Consumer;
 
 /**
@@ -32,190 +24,230 @@ import java.util.function.Consumer;
  */
 public class ScarecrowTracker {
 
-    private static final ScarecrowTracker SERVER = new ScarecrowTracker(), CLIENT = new ScarecrowTracker();
-
-    public static ScarecrowTracker get(boolean client){
-        return client ? CLIENT : SERVER;
-    }
+    // Same as the range of a player's local mob cap in vanilla
+    private static final int MOB_CAP_RANGE = 128;
+    private static final int MOB_CAP_CHUNK_RANGE = MOB_CAP_RANGE / 16;
 
     public static ScarecrowTracker get(World level){
-        return get(level.isClientSide());
+        return ((ScarecrowLevelExtension)level).scarecrowsterritory$getScarecrows();
     }
 
     public static void registerListeners(){
-        MinecraftForge.EVENT_BUS.addListener((Consumer<LivingSpawnEvent.AllowDespawn>)e -> {
-            Boolean result = get(e.getEntity().level).shouldEntityDespawn(e.getEntityLiving());
-            if(result != null)
-                e.setResult(result ? Event.Result.ALLOW : Event.Result.DENY);
-        });
-        MinecraftForge.EVENT_BUS.addListener((Consumer<TickEvent.WorldTickEvent>)e -> get(e.world).onWorldTick(e.world));
-        MinecraftForge.EVENT_BUS.addListener((Consumer<WorldEvent.Unload>)e -> {
-            if(e.getWorld() instanceof World)
-                get((World)e.getWorld()).onWorldUnload(e.getWorld());
-        });
-        MinecraftForge.EVENT_BUS.addListener((Consumer<ChunkEvent.Load>)e -> {
-            if(e.getWorld() instanceof World)
-                get((World)e.getWorld()).onChunkLoad((World)e.getWorld(), e.getChunk());
-        });
-        MinecraftForge.EVENT_BUS.addListener((Consumer<ChunkEvent.Unload>)e -> {
-            if(e.getWorld() instanceof World)
-                get((World)e.getWorld()).onChunkUnload((World)e.getWorld(), e.getChunk());
-        });
-        MinecraftForge.EVENT_BUS.addListener((Consumer<BlockEvent.EntityPlaceEvent>)e -> {
-            if(e.getWorld() instanceof World)
-                get((World)e.getWorld()).onBlockAdded((World)e.getWorld(), e.getPos(), e.getPlacedBlock());
-        });
-        MinecraftForge.EVENT_BUS.addListener((Consumer<BlockEvent.BreakEvent>)e -> {
-            if(e.getWorld() instanceof World)
-                get((World)e.getWorld()).onBlockBreak((World)e.getWorld(), e.getPos(), e.getState());
+        MinecraftForge.EVENT_BUS.addListener((Consumer<TickEvent.WorldTickEvent>)e -> {
+            if(e.phase == TickEvent.Phase.END && e.world instanceof ServerWorld)
+                MobSpawningUtil.spawnMobs((ServerWorld)e.world);
         });
     }
 
-    private final Map<IWorld,Set<BlockPos>> scarecrowsPerWorld = new HashMap<>();
-    private final Map<IWorld,Map<ChunkPos,Integer>> chunksToSpawnMobs = new HashMap<>();
+    public static boolean isInArea(BlockPos scarecrow, int x, int y, int z, double range){
+        return Math.abs(x - scarecrow.getX()) <= range && Math.abs(y - scarecrow.getY()) <= range && Math.abs(z - scarecrow.getZ()) <= range;
+    }
 
-    public Boolean shouldEntityDespawn(LivingEntity entity){
-        if(!ScarecrowsTerritoryConfig.passiveMobSpawning.get() || entity.level.isClientSide())
+    private final Long2ObjectOpenHashMap<ObjectArrayList<ScarecrowBlockEntity>> byChunk = new Long2ObjectOpenHashMap<>();
+    private int size;
+    // Chunks which touch at least one scarecrow's spawn area
+    private final LongArrayList spawnChunks = new LongArrayList();
+    private final LongOpenHashSet spawnChunksSet = new LongOpenHashSet();
+    private double spawnChunksRange;
+    private boolean spawnChunksDirty;
+    // Non-persistent mobs per chunk for each category, server only
+    private Long2IntOpenHashMap[] mobCountsPerChunk;
+    private long mobCountsTime = Long.MIN_VALUE;
+    private int mobCountsCycle;
+
+    public void add(ScarecrowBlockEntity scarecrow){
+        long chunk = ChunkPos.asLong(scarecrow.getBlockPos().getX() >> 4, scarecrow.getBlockPos().getZ() >> 4);
+        ObjectArrayList<ScarecrowBlockEntity> scarecrows = this.byChunk.get(chunk);
+        if(scarecrows == null){
+            scarecrows = new ObjectArrayList<>();
+            this.byChunk.put(chunk, scarecrows);
+        }
+        scarecrows.add(scarecrow);
+        this.size++;
+        this.spawnChunksDirty = true;
+    }
+
+    public void remove(ScarecrowBlockEntity scarecrow){
+        long chunk = ChunkPos.asLong(scarecrow.getBlockPos().getX() >> 4, scarecrow.getBlockPos().getZ() >> 4);
+        ObjectArrayList<ScarecrowBlockEntity> scarecrows = this.byChunk.get(chunk);
+        if(scarecrows == null || !scarecrows.remove(scarecrow))
+            return;
+        if(scarecrows.isEmpty())
+            this.byChunk.remove(chunk);
+        this.size--;
+        this.spawnChunksDirty = true;
+    }
+
+    public boolean isEmpty(){
+        return this.size == 0;
+    }
+
+    // Same distance check as World#hasNearbyAlivePlayer
+    public boolean hasScarecrowWithin(double x, double y, double z, double range){
+        int minChunkX = MathHelper.floor(x - range) >> 4, maxChunkX = MathHelper.floor(x + range) >> 4;
+        int minChunkZ = MathHelper.floor(z - range) >> 4, maxChunkZ = MathHelper.floor(z + range) >> 4;
+        double rangeSqr = range * range;
+        for(int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++){
+            for(int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++){
+                ObjectArrayList<ScarecrowBlockEntity> scarecrows = this.byChunk.get(ChunkPos.asLong(chunkX, chunkZ));
+                if(scarecrows == null)
+                    continue;
+                for(int i = 0; i < scarecrows.size(); i++){
+                    if(distanceSqr(scarecrows.get(i).getBlockPos(), x, y, z) < rangeSqr)
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Searches rings of chunks around the position, returns Double.MAX_VALUE when there's no scarecrow within maxDistance
+    public double nearestDistanceSqr(double x, double y, double z, double maxDistance){
+        int centerX = MathHelper.floor(x) >> 4, centerZ = MathHelper.floor(z) >> 4;
+        int rings = MathHelper.ceil(maxDistance / 16);
+        double maxDistanceSqr = maxDistance * maxDistance;
+        double nearest = Double.MAX_VALUE;
+        for(int ring = 0; ring <= rings; ring++){
+            // Chunks in this ring are at least (ring - 1) chunks away
+            double ringDistance = Math.max(ring - 1, 0) * 16;
+            if(ringDistance * ringDistance >= Math.min(nearest, maxDistanceSqr))
+                break;
+            for(int offsetX = -ring; offsetX <= ring; offsetX++){
+                boolean edge = offsetX == -ring || offsetX == ring;
+                for(int offsetZ = -ring; offsetZ <= ring; offsetZ += edge ? 1 : ring * 2){
+                    ObjectArrayList<ScarecrowBlockEntity> scarecrows = this.byChunk.get(ChunkPos.asLong(centerX + offsetX, centerZ + offsetZ));
+                    if(scarecrows == null)
+                        continue;
+                    for(int i = 0; i < scarecrows.size(); i++){
+                        double distance = distanceSqr(scarecrows.get(i).getBlockPos(), x, y, z);
+                        if(distance < nearest && distance <= maxDistanceSqr)
+                            nearest = distance;
+                    }
+                }
+            }
+        }
+        return nearest;
+    }
+
+    public LongArrayList getSpawnChunks(double range){
+        if(this.spawnChunksDirty || this.spawnChunksRange != range){
+            this.spawnChunksDirty = false;
+            this.spawnChunksRange = range;
+            this.spawnChunks.clear();
+            this.spawnChunksSet.clear();
+            int blockRange = MathHelper.floor(range);
+            for(ObjectArrayList<ScarecrowBlockEntity> scarecrows : this.byChunk.values()){
+                for(int i = 0; i < scarecrows.size(); i++){
+                    BlockPos pos = scarecrows.get(i).getBlockPos();
+                    int minChunkX = (pos.getX() - blockRange) >> 4, maxChunkX = (pos.getX() + blockRange) >> 4;
+                    int minChunkZ = (pos.getZ() - blockRange) >> 4, maxChunkZ = (pos.getZ() + blockRange) >> 4;
+                    for(int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++){
+                        for(int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++){
+                            long chunk = ChunkPos.asLong(chunkX, chunkZ);
+                            if(this.spawnChunksSet.add(chunk))
+                                this.spawnChunks.add(chunk);
+                        }
+                    }
+                }
+            }
+        }
+        return this.spawnChunks;
+    }
+
+    // Finds a scarecrow whose area contains the position and which hasn't reached its mob cap for the category
+    public ScarecrowBlockEntity findSpawnArea(ServerWorld level, BlockPos pos, double range, EntityClassification category){
+        if(ScarecrowsTerritoryConfig.getMobCap(category) <= 0)
             return null;
 
-        double range = Math.max(ScarecrowsTerritoryConfig.passiveMobRange.get(), ScarecrowsTerritoryConfig.loadSpawnerRange.get()) + ScarecrowsTerritoryConfig.noDespawnBuffer.get();
-        if(this.isScarecrowInRange(entity.level, entity.position(), range))
-            return false;
-        if(entity.getPersistentData().getBoolean("spawnedByScarecrow"))
-            return !(entity instanceof MobEntity) || ((MobEntity)entity).removeWhenFarAway(range * range);
+        int blockRange = MathHelper.floor(range);
+        int minChunkX = (pos.getX() - blockRange) >> 4, maxChunkX = (pos.getX() + blockRange) >> 4;
+        int minChunkZ = (pos.getZ() - blockRange) >> 4, maxChunkZ = (pos.getZ() + blockRange) >> 4;
+        for(int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++){
+            for(int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++){
+                ObjectArrayList<ScarecrowBlockEntity> scarecrows = this.byChunk.get(ChunkPos.asLong(chunkX, chunkZ));
+                if(scarecrows == null)
+                    continue;
+                for(int i = 0; i < scarecrows.size(); i++){
+                    ScarecrowBlockEntity scarecrow = scarecrows.get(i);
+                    if(isInArea(scarecrow.getBlockPos(), pos.getX(), pos.getY(), pos.getZ(), range) && this.isBelowMobCap(level, scarecrow, category))
+                        return scarecrow;
+                }
+            }
+        }
         return null;
     }
 
-    private void onWorldTick(World level){
-        if(!ScarecrowsTerritoryConfig.passiveMobSpawning.get() || level.isClientSide()
-            || !(level instanceof ServerWorld) || level.isDebug())
+    public void onMobSpawned(ScarecrowBlockEntity scarecrow, MobEntity mob){
+        int category = mob.getType().getCategory().ordinal();
+        BlockPos pos = mob.blockPosition();
+        this.mobCountsPerChunk[category].addTo(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4), 1);
+        scarecrow.capCounts[category]++;
+    }
+
+    private boolean isBelowMobCap(ServerWorld level, ScarecrowBlockEntity scarecrow, EntityClassification category){
+        this.updateMobCounts(level);
+        int ordinal = category.ordinal();
+        if(scarecrow.capCounts == null){
+            int categories = EntityClassification.values().length;
+            scarecrow.capCounts = new int[categories];
+            scarecrow.capCountsCycle = new int[categories];
+        }
+        if(scarecrow.capCountsCycle[ordinal] != this.mobCountsCycle){
+            scarecrow.capCounts[ordinal] = this.countMobsNear(scarecrow.getBlockPos(), ordinal);
+            scarecrow.capCountsCycle[ordinal] = this.mobCountsCycle;
+        }
+        return scarecrow.capCounts[ordinal] < ScarecrowsTerritoryConfig.getMobCap(category);
+    }
+
+    // Counts the mobs in the chunks whose center is within range, the same as a player's local mob cap
+    private int countMobsNear(BlockPos pos, int category){
+        Long2IntOpenHashMap counts = this.mobCountsPerChunk[category];
+        if(counts.isEmpty())
+            return 0;
+
+        double x = pos.getX() + 0.5, z = pos.getZ() + 0.5;
+        int centerX = pos.getX() >> 4, centerZ = pos.getZ() >> 4;
+        int total = 0;
+        for(int chunkX = centerX - MOB_CAP_CHUNK_RANGE; chunkX <= centerX + MOB_CAP_CHUNK_RANGE; chunkX++){
+            for(int chunkZ = centerZ - MOB_CAP_CHUNK_RANGE; chunkZ <= centerZ + MOB_CAP_CHUNK_RANGE; chunkZ++){
+                double distanceX = chunkX * 16 + 8 - x, distanceZ = chunkZ * 16 + 8 - z;
+                if(distanceX * distanceX + distanceZ * distanceZ < MOB_CAP_RANGE * MOB_CAP_RANGE)
+                    total += counts.get(ChunkPos.asLong(chunkX, chunkZ));
+            }
+        }
+        return total;
+    }
+
+    // Counts the non-persistent mobs per chunk, the same as WorldEntitySpawner#createState, at most once per tick
+    private void updateMobCounts(ServerWorld level){
+        long time = level.getGameTime();
+        if(this.mobCountsPerChunk != null && this.mobCountsTime == time)
             return;
 
-        if(!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))
-            return;
+        if(this.mobCountsPerChunk == null){
+            this.mobCountsPerChunk = new Long2IntOpenHashMap[EntityClassification.values().length];
+            for(int i = 0; i < this.mobCountsPerChunk.length; i++)
+                this.mobCountsPerChunk[i] = new Long2IntOpenHashMap();
+        }else{
+            for(Long2IntOpenHashMap counts : this.mobCountsPerChunk)
+                counts.clear();
+        }
+        this.mobCountsTime = time;
+        this.mobCountsCycle++;
 
-        Map<ChunkPos,Integer> chunks = this.chunksToSpawnMobs.get(level);
-        if(chunks != null){
-            for(Map.Entry<ChunkPos,Integer> entry : chunks.entrySet()){
-                if(entry.getValue() > 0 && level.getChunkSource().isEntityTickingChunk(entry.getKey())){
-                    Chunk chunk = level.getChunkSource().getChunk(entry.getKey().x, entry.getKey().z, false);
-                    if(chunk != null && !chunk.isEmpty() && level.getWorldBorder().isWithinBounds(entry.getKey()))
-                        this.spawnEntitiesInChunk((ServerWorld)level, chunk);
-                }
-            }
+        for(Entity entity : level.getAllEntities()){
+            if(entity instanceof MobEntity && (((MobEntity)entity).isPersistenceRequired() || ((MobEntity)entity).requiresCustomPersistence()))
+                continue;
+            EntityClassification category = entity.getClassification(true);
+            if(category == EntityClassification.MISC)
+                continue;
+            BlockPos pos = entity.blockPosition();
+            this.mobCountsPerChunk[category.ordinal()].addTo(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4), 1);
         }
     }
 
-    private void spawnEntitiesInChunk(ServerWorld level, Chunk chunk){
-        WorldEntitySpawner.EntityDensityManager entityDensityManager = level.getChunkSource().getLastSpawnState();
-        if(entityDensityManager != null){
-            boolean spawnAnimals = level.getLevelData().getGameTime() % 400L == 0L;
-            boolean spawnHostiles = level.getDifficulty() != Difficulty.PEACEFUL;
-            MobSpawningUtil.spawnEntitiesInChunk(level, chunk, entityDensityManager, true, spawnHostiles, spawnAnimals);
-        }
-    }
-
-    private void addScarecrow(IWorld level, BlockPos pos){
-        this.scarecrowsPerWorld.putIfAbsent(level, new HashSet<>());
-        this.scarecrowsPerWorld.computeIfPresent(level, (w, s) -> {
-            s.add(pos);
-            return s;
-        });
-
-        int range = (int)Math.ceil(ScarecrowsTerritoryConfig.passiveMobRange.get());
-        int minX = (pos.getX() - range) >> 4, maxX = (pos.getX() + range) >> 4;
-        int minZ = (pos.getZ() - range) >> 4, maxZ = (pos.getZ() + range) >> 4;
-        this.chunksToSpawnMobs.putIfAbsent(level, new LinkedHashMap<>());
-        this.chunksToSpawnMobs.computeIfPresent(level, (w, s) -> {
-            for(int x = minX; x <= maxX; x++){
-                for(int z = minZ; z <= maxZ; z++){
-                    ChunkPos chunk = new ChunkPos(x, z);
-                    s.putIfAbsent(chunk, 0);
-                    s.computeIfPresent(chunk, (c, i) -> i + 1);
-                }
-            }
-            return s;
-        });
-    }
-
-    private void removeScarecrow(IWorld level, BlockPos pos){
-        this.scarecrowsPerWorld.computeIfPresent(level, (w, s) -> {
-            s.remove(pos);
-            return s;
-        });
-
-        int range = (int)Math.ceil(ScarecrowsTerritoryConfig.passiveMobRange.get());
-        int minX = (pos.getX() - range) >> 4, maxX = (pos.getX() + range) >> 4;
-        int minZ = (pos.getZ() - range) >> 4, maxZ = (pos.getZ() + range) >> 4;
-        this.chunksToSpawnMobs.computeIfPresent(level, (w, s) -> {
-            for(int x = minX; x <= maxX; x++){
-                for(int z = minZ; z <= maxZ; z++){
-                    ChunkPos chunk = new ChunkPos(x, z);
-                    if(s.containsKey(chunk) && s.get(chunk) == 1)
-                        s.remove(chunk);
-                    else
-                        s.computeIfPresent(chunk, (c, i) -> Math.max(i - 1, 0));
-                }
-            }
-            return s;
-        });
-    }
-
-    private void onWorldUnload(IWorld level){
-        this.scarecrowsPerWorld.remove(level);
-        this.chunksToSpawnMobs.remove(level);
-    }
-
-    private void onChunkLoad(World level, IChunk chunk){
-        Runnable task = () -> {
-            for(BlockPos pos : chunk.getBlockEntitiesPos()){
-                if(chunk.getBlockEntity(pos) instanceof ScarecrowBlockEntity)
-                    this.addScarecrow(level, pos);
-            }
-        };
-        if(level.isClientSide())
-            ClientUtils.queueTask(task);
-        else
-            level.getServer().tell(new TickDelayedTask(0, task));
-    }
-
-    private void onChunkUnload(World level, IChunk chunk){
-        for(BlockPos pos : chunk.getBlockEntitiesPos()){
-            if(chunk.getBlockEntity(pos) instanceof ScarecrowBlockEntity)
-                this.removeScarecrow(level, pos);
-        }
-    }
-
-    private void onBlockAdded(World level, BlockPos pos, BlockState placedState){
-        if(placedState.getBlock() instanceof ScarecrowBlock){
-            this.addScarecrow(level, pos);
-
-            boolean bottom = placedState.getValue(ScarecrowBlock.BOTTOM);
-            BlockPos otherHalf = bottom ? pos.above() : pos.below();
-            BlockState state = level.getBlockState(otherHalf);
-            if(state.getBlock() instanceof ScarecrowBlock && state.getValue(ScarecrowBlock.BOTTOM) != bottom)
-                this.addScarecrow(level, otherHalf);
-        }
-    }
-
-    private void onBlockBreak(World level, BlockPos pos, BlockState removedState){
-        if(removedState.getBlock() instanceof ScarecrowBlock){
-            this.removeScarecrow(level, pos);
-
-            boolean bottom = removedState.getValue(ScarecrowBlock.BOTTOM);
-            BlockPos otherHalf = bottom ? pos.above() : pos.below();
-            this.removeScarecrow(level, otherHalf);
-        }
-    }
-
-    public boolean isScarecrowInRange(World level, Vector3d pos, double range){
-        Set<BlockPos> scarecrows = this.scarecrowsPerWorld.getOrDefault(level, Collections.emptySet());
-        for(BlockPos scarecrow : scarecrows){ // TODO this is dumb, don't iterate all scarecrows
-            Vector3d center = Vector3d.atCenterOf(scarecrow);
-            if(Math.abs(center.x - pos.x) <= range && Math.abs(center.y - pos.y) <= range && Math.abs(center.z - pos.z) <= range)
-                return true;
-        }
-
-        return false;
+    private static double distanceSqr(BlockPos scarecrow, double x, double y, double z){
+        double distanceX = scarecrow.getX() + 0.5 - x, distanceY = scarecrow.getY() - y, distanceZ = scarecrow.getZ() + 0.5 - z;
+        return distanceX * distanceX + distanceY * distanceY + distanceZ * distanceZ;
     }
 }

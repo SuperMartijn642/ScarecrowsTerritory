@@ -42,6 +42,8 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, IWa
     public static final BooleanProperty BOTTOM = BooleanProperty.create("bottom");
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    // Vanilla's default spawner player range
+    private static final int SPAWNER_RANGE = 16;
 
     private final ScarecrowType type;
 
@@ -72,15 +74,17 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, IWa
 
     @Override
     public BlockState getStateForPlacement(BlockItemUseContext context){
-        if(this.type.is2BlocksHigh() && !context.getLevel().isEmptyBlock(context.getClickedPos().above()) && context.getLevel().getBlockState(context.getClickedPos().above()).getBlock() != Blocks.WATER)
+        World level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        if(this.type.is2BlocksHigh() && (World.isOutsideBuildHeight(pos.above()) || !level.getBlockState(pos.above()).canBeReplaced(context)))
             return null;
-        FluidState fluidState = context.getLevel().getFluidState(context.getClickedPos());
+        FluidState fluidState = level.getFluidState(pos);
         return this.defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite()).setValue(WATERLOGGED, fluidState.getType() == Fluids.WATER);
     }
 
     @Override
     public void setPlacedBy(World level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack){
-        if(this.type.is2BlocksHigh() && !level.isEmptyBlock(pos) && level.getBlockState(pos).getBlock() != Blocks.WATER){
+        if(this.type.is2BlocksHigh() && level.getBlockState(pos.above()).getMaterial().isReplaceable()){
             FluidState fluidState = level.getFluidState(pos.above());
             level.setBlockAndUpdate(pos.above(), state.setValue(BOTTOM, false).setValue(WATERLOGGED, fluidState.getType() == Fluids.WATER));
         }
@@ -88,14 +92,19 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, IWa
 
     @Override
     public void onRemove(BlockState state, World level, BlockPos pos, BlockState newState, boolean isMoving){
-        if(this.type.is2BlocksHigh() && state.getBlock() != newState.getBlock()){
+        // Don't remove the other half when the scarecrow only changed color
+        if(this.type.is2BlocksHigh() && !(newState.getBlock() instanceof ScarecrowBlock)){
             boolean bottom = state.getValue(BOTTOM);
             BlockState state1 = level.getBlockState(bottom ? pos.above() : pos.below());
-            if(state1.getBlock() == state.getBlock() && state1.getValue(BOTTOM) != bottom)
+            if(isOtherHalf(state, state1))
                 level.setBlockAndUpdate(bottom ? pos.above() : pos.below(),
                     state1.getValue(WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState());
         }
         super.onRemove(state, level, pos, newState, isMoving);
+    }
+
+    public static boolean isOtherHalf(BlockState state, BlockState otherState){
+        return otherState.getBlock() instanceof ScarecrowBlock && otherState.getValue(BOTTOM) != state.getValue(BOTTOM);
     }
 
     @Override
@@ -126,11 +135,11 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, IWa
         boolean passive = ScarecrowsTerritoryConfig.passiveMobSpawning.get();
 
         if(spawners && passive){
-            ITextComponent spawnerRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.loadSpawnerRange.get())).color(TextFormatting.GOLD).get();
+            ITextComponent spawnerRange = TextComponents.number(SPAWNER_RANGE).color(TextFormatting.GOLD).get();
             ITextComponent passiveRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.passiveMobRange.get())).color(TextFormatting.GOLD).get();
             info.accept(TextComponents.translation("scarecrowsterritory.primitive_scarecrow.info.both", spawnerRange, passiveRange).color(TextFormatting.GRAY).get());
         }else if(spawners){
-            ITextComponent spawnerRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.loadSpawnerRange.get())).color(TextFormatting.GOLD).get();
+            ITextComponent spawnerRange = TextComponents.number(SPAWNER_RANGE).color(TextFormatting.GOLD).get();
             info.accept(TextComponents.translation("scarecrowsterritory.primitive_scarecrow.info.spawners", spawnerRange).color(TextFormatting.GRAY).get());
         }else if(passive){
             ITextComponent passiveRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.passiveMobRange.get())).color(TextFormatting.GOLD).get();

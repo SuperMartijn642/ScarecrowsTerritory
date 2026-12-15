@@ -1,0 +1,34 @@
+package com.supermartijn642.scarecrowsterritory.mixin;
+
+import com.supermartijn642.scarecrowsterritory.ScarecrowTracker;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+
+@Mixin(Mob.class)
+public class MobMixin {
+
+    @ModifyVariable(
+        method = "checkDespawn",
+        at = @At("STORE"),
+        ordinal = 0
+    )
+    private double checkDespawn(double distanceSqr){
+        Mob mob = (Mob)(Object)this;
+        MobCategory category = mob.getType().getCategory();
+        int noDespawnDistance = category.getNoDespawnDistance();
+        if(distanceSqr <= noDespawnDistance * noDespawnDistance || mob.isPersistenceRequired() || mob.requiresCustomPersistence() || !mob.removeWhenFarAway(distanceSqr))
+            return distanceSqr;
+
+        ScarecrowTracker scarecrows = ScarecrowTracker.get(mob.level());
+        if(scarecrows.isEmpty())
+            return distanceSqr;
+
+        // Only the no despawn distance can change the result when the mob wouldn't instantly despawn
+        int despawnDistance = category.getDespawnDistance();
+        int searchDistance = distanceSqr <= despawnDistance * despawnDistance ? noDespawnDistance : despawnDistance;
+        return Math.min(distanceSqr, scarecrows.nearestDistanceSqr(mob.getX(), mob.getY(), mob.getZ(), searchDistance));
+    }
+}

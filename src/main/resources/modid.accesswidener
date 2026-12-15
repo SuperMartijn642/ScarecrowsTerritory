@@ -21,3 +21,8 @@ accessible method net/minecraft/world/level/NaturalSpawner$SpawnState afterSpawn
 accessible method net/minecraft/world/level/NaturalSpawner$SpawnState canSpawn (Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/ChunkAccess;)Z
 # Mob
 accessible method net/minecraft/world/entity/Mob shouldDespawnInPeaceful ()Z
+# ServerChunkCache
+accessible field net/minecraft/server/level/ServerChunkCache spawnEnemies Z
+accessible field net/minecraft/server/level/ServerChunkCache spawnFriendlies Z
+# ChunkMap
+accessible field net/minecraft/server/level/ChunkMap level Lnet/minecraft/server/level/ServerLevel;

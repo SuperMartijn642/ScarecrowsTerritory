@@ -1,23 +1,21 @@
 package com.supermartijn642.scarecrowsterritory;
 
-import com.supermartijn642.scarecrowsterritory.extensions.ScarecrowMobExtension;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.util.profiling.Profiler;
-import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.*;
-import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.MobSpawnSettings;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -25,140 +23,183 @@ import java.util.Optional;
  */
 public class MobSpawningUtil {
 
-    /**
-     * {@link NaturalSpawner#getFilteredSpawningCategories(NaturalSpawner.SpawnState, boolean, boolean, boolean)}
-     */
-    public static List<MobCategory> getFilteredSpawningCategories(NaturalSpawner.SpawnState spawnState, boolean spawnFriendlies, boolean spawnEnemies, boolean spawnAnimals){
-        List<MobCategory> list = new ArrayList<>(NaturalSpawner.SPAWNING_CATEGORIES.length);
+    // Only used on the server thread
+    private static final BlockPos.MutableBlockPos START_POS = new BlockPos.MutableBlockPos();
+    private static final BlockPos.MutableBlockPos SPAWN_POS = new BlockPos.MutableBlockPos();
+
+    public static void spawnMobs(ServerLevel level){
+        if(!ScarecrowsTerritoryConfig.passiveMobSpawning.get())
+            return;
+        ScarecrowTracker scarecrows = ScarecrowTracker.get(level);
+        if(scarecrows.isEmpty()
+            || level.isDebug()
+            || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
+            || !level.tickRateManager().runsNormally())
+            return;
+
+        // Determine which categories may spawn, the same as ServerChunkCache#tickChunks
+        boolean spawnEnemies = level.getChunkSource().spawnEnemies;
+        boolean spawnPersistent = level.getGameTime() % 400L == 0L;
+        int categories = 0;
         for(MobCategory category : NaturalSpawner.SPAWNING_CATEGORIES){
-            if((spawnFriendlies || !category.isFriendly())
-                && (spawnEnemies || category.isFriendly())
-                && (spawnAnimals || !category.isPersistent())){
-                list.add(category);
+            if((spawnEnemies || category.isFriendly()) && (spawnPersistent || !category.isPersistent()))
+                categories |= 1 << category.ordinal();
+        }
+        if(categories == 0)
+            return;
+
+        double range = ScarecrowsTerritoryConfig.passiveMobRange.get();
+        LongArrayList chunks = scarecrows.getSpawnChunks(range);
+        if(chunks.isEmpty())
+            return;
+        NaturalSpawner.SpawnState spawnState = level.getChunkSource().getLastSpawnState();
+        int start = level.random.nextInt(chunks.size());
+        for(int i = 0; i < chunks.size(); i++){
+            long chunkPos = chunks.getLong((start + i) % chunks.size());
+            LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(chunkPos), ChunkPos.getZ(chunkPos));
+            if(chunk == null || !level.canSpawnEntitiesInChunk(chunk.getPos()))
+                continue;
+
+            for(MobCategory category : NaturalSpawner.SPAWNING_CATEGORIES){
+                if((categories & (1 << category.ordinal())) != 0)
+                    spawnCategoryForChunk(category, level, chunk, scarecrows, range, spawnState);
             }
         }
-        return list;
-    }
-
-    /**
-     * {@link NaturalSpawner#spawnForChunk(ServerLevel, LevelChunk, NaturalSpawner.SpawnState, List)}
-     */
-    public static void spawnEntitiesInChunk(ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnState densityManager, List<MobCategory> categories){
-        ProfilerFiller profiler = Profiler.get();
-        profiler.push("spawner");
-
-        for(MobCategory category : categories){
-            if(canSpawnForCategory(densityManager, category, level)){
-                spawnCategoryForChunk(category, level, chunk,
-                    densityManager::canSpawn,
-                    densityManager::afterSpawn);
-            }
-        }
-
-        profiler.pop();
     }
 
     /**
      * {@link NaturalSpawner#spawnCategoryForChunk(MobCategory, ServerLevel, LevelChunk, NaturalSpawner.SpawnPredicate, NaturalSpawner.AfterSpawnCallback)}
      */
-    private static void spawnCategoryForChunk(MobCategory classification, ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnPredicate densityCheck, NaturalSpawner.AfterSpawnCallback densityAdder){
-        BlockPos blockpos = NaturalSpawner.getRandomPosWithin(level, chunk);
-        if(blockpos.getY() >= level.getMinY() + 1)
-            spawnCategoryForPosition(classification, level, chunk, blockpos, densityCheck, densityAdder);
+    private static void spawnCategoryForChunk(MobCategory category, ServerLevel level, LevelChunk chunk, ScarecrowTracker scarecrows, double range, @Nullable NaturalSpawner.SpawnState spawnState){
+        BlockPos start = getRandomPosWithin(level, chunk);
+        if(start.getY() < level.getMinY() + 1)
+            return;
+
+        // Only spawn when the position is inside a scarecrow's area which hasn't reached its mob cap
+        ScarecrowBlockEntity scarecrow = scarecrows.findSpawnArea(level, start, range, category);
+        if(scarecrow != null)
+            spawnCategoryForPosition(category, level, chunk, start, scarecrows, scarecrow, range, spawnState);
     }
 
     /**
-     * {@link NaturalSpawner#spawnCategoryForPosition(MobCategory, ServerLevel, ChunkAccess, BlockPos, NaturalSpawner.SpawnPredicate, NaturalSpawner.AfterSpawnCallback)}
+     * {@link NaturalSpawner#spawnCategoryForPosition(MobCategory, ServerLevel, net.minecraft.world.level.chunk.ChunkAccess, BlockPos, NaturalSpawner.SpawnPredicate, NaturalSpawner.AfterSpawnCallback)}
      */
-    private static void spawnCategoryForPosition(MobCategory classification, ServerLevel level, ChunkAccess chunk, BlockPos pos, NaturalSpawner.SpawnPredicate densityCheck, NaturalSpawner.AfterSpawnCallback densityAdder){
+    private static void spawnCategoryForPosition(MobCategory category, ServerLevel level, LevelChunk chunk, BlockPos start, ScarecrowTracker scarecrows, ScarecrowBlockEntity scarecrow, double range, @Nullable NaturalSpawner.SpawnState spawnState){
         StructureManager structureManager = level.structureManager();
-        ChunkGenerator chunkgenerator = level.getChunkSource().getGenerator();
-        int y = pos.getY();
-        BlockState blockstate = chunk.getBlockState(pos);
-        if(!blockstate.isRedstoneConductor(chunk, pos)){
-            BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
-            int entitiesSpawned = 0;
+        ChunkGenerator generator = level.getChunkSource().getGenerator();
+        if(chunk.getBlockState(start).isRedstoneConductor(chunk, start))
+            return;
 
-            // try spawning a group 3 times
-            for(int k = 0; k < 3; ++k){
-                int spawnX = pos.getX();
-                int spawnZ = pos.getZ();
-                MobSpawnSettings.SpawnerData spawner = null;
-                SpawnGroupData entityData = null;
-                int groupSize = Mth.ceil(level.random.nextFloat() * 4.0F);
-                int entitiesInGroup = 0;
+        BlockPos scarecrowPos = scarecrow.getBlockPos();
+        double scarecrowX = scarecrowPos.getX() + 0.5, scarecrowY = scarecrowPos.getY(), scarecrowZ = scarecrowPos.getZ() + 0.5;
+        int startX = start.getX(), y = start.getY(), startZ = start.getZ();
+        BlockPos.MutableBlockPos pos = SPAWN_POS;
+        int clusterSize = 0;
 
-                // try spawning entities in the group
-                for(int i2 = 0; i2 < groupSize; ++i2){
-                    spawnX += level.random.nextInt(6) - level.random.nextInt(6);
-                    spawnZ += level.random.nextInt(6) - level.random.nextInt(6);
-                    spawnPos.set(spawnX, y, spawnZ);
-                    double spawnXCenter = (double)spawnX + 0.5D;
-                    double spawnZCenter = (double)spawnZ + 0.5D;
+        // Try spawning a group 3 times
+        for(int groupCount = 0; groupCount < 3; groupCount++){
+            int x = startX;
+            int z = startZ;
+            MobSpawnSettings.SpawnerData spawnData = null;
+            SpawnGroupData groupData = null;
+            int max = Mth.ceil(level.random.nextFloat() * 4.0F);
+            int groupSize = 0;
 
-                    if(!ScarecrowTracker.get(level).isScarecrowInRange(level, pos.getCenter(), ScarecrowsTerritoryConfig.passiveMobRange.get()))
-                        continue;
+            // Try spawning the entities in the group
+            for(int i = 0; i < max; i++){
+                x += level.random.nextInt(6) - level.random.nextInt(6);
+                z += level.random.nextInt(6) - level.random.nextInt(6);
+                // Every mob in the group must be inside the scarecrow's area
+                if(!ScarecrowTracker.isInArea(scarecrowPos, x, y, z, range) || !canSpawnInChunk(level, chunk, x, z))
+                    continue;
 
-                    if(spawner == null){
-                        Optional<MobSpawnSettings.SpawnerData> optional = NaturalSpawner.getRandomSpawnMobAt(level, structureManager, chunkgenerator, classification, level.random, spawnPos);
-                        if(optional.isEmpty())
-                            break;
+                pos.set(x, y, z);
+                double spawnX = x + 0.5;
+                double spawnZ = z + 0.5;
+                // Use the distance to the nearest player or the scarecrow, whichever is closer
+                double distanceX = scarecrowX - spawnX, distanceY = scarecrowY - y, distanceZ = scarecrowZ - spawnZ;
+                double nearestDistanceSqr = distanceX * distanceX + distanceY * distanceY + distanceZ * distanceZ;
+                Player nearestPlayer = level.getNearestPlayer(spawnX, y, spawnZ, -1.0, false);
+                if(nearestPlayer != null)
+                    nearestDistanceSqr = Math.min(nearestDistanceSqr, nearestPlayer.distanceToSqr(spawnX, y, spawnZ));
 
-                        spawner = optional.get();
-                        groupSize = spawner.minCount() + level.random.nextInt(1 + spawner.maxCount() - spawner.minCount());
-                    }
+                if(spawnData == null){
+                    Optional<MobSpawnSettings.SpawnerData> nextSpawnData = NaturalSpawner.getRandomSpawnMobAt(level, structureManager, generator, category, level.random, pos);
+                    if(nextSpawnData.isEmpty())
+                        break;
 
-                    if(isValidSpawnPositionForType(level, classification, structureManager, chunkgenerator, spawner, spawnPos) && densityCheck.test(spawner.type(), spawnPos, chunk)){
-                        Mob entity = NaturalSpawner.getMobForSpawn(level, spawner.type());
-                        if(entity == null)
+                    spawnData = nextSpawnData.get();
+                    max = spawnData.minCount() + level.random.nextInt(1 + spawnData.maxCount() - spawnData.minCount());
+                }
+
+                if(isValidSpawnPositionForType(level, category, structureManager, generator, spawnData, pos, nearestDistanceSqr)
+                    && (spawnState == null || spawnState.canSpawn(spawnData.type(), pos, chunk))){
+                    Mob mob = NaturalSpawner.getMobForSpawn(level, spawnData.type());
+                    if(mob == null)
+                        return;
+
+                    mob.snapTo(spawnX, y, spawnZ, level.random.nextFloat() * 360.0F, 0.0F);
+                    if(isValidPositionForMob(level, mob, nearestDistanceSqr)){
+                        groupData = mob.finalizeSpawn(level, level.getCurrentDifficultyAt(mob.blockPosition()), EntitySpawnReason.NATURAL, groupData);
+                        clusterSize++;
+                        groupSize++;
+                        level.addFreshEntityWithPassengers(mob);
+                        if(spawnState != null)
+                            spawnState.afterSpawn(mob, chunk);
+                        scarecrows.onMobSpawned(scarecrow, mob, spawnState != null);
+                        if(clusterSize >= mob.getMaxSpawnClusterSize())
                             return;
 
-                        ((ScarecrowMobExtension)entity).scarecrowsterritory$setSpawnedByScarecrow();
-                        entity.snapTo(spawnXCenter, y, spawnZCenter, level.random.nextFloat() * 360.0F, 0.0F);
-                        if(entity.checkSpawnRules(level, EntitySpawnReason.NATURAL) && entity.checkSpawnObstruction(level)){
-                            entityData = entity.finalizeSpawn(level, level.getCurrentDifficultyAt(entity.blockPosition()), EntitySpawnReason.NATURAL, entityData);
-                            entitiesSpawned++;
-                            entitiesInGroup++;
-                            level.addFreshEntityWithPassengers(entity);
-                            densityAdder.run(entity, chunk);
-                            if(entitiesSpawned >= entity.getMaxSpawnClusterSize())
-                                return;
-
-                            if(entity.isMaxGroupSizeReached(entitiesInGroup))
-                                break;
-                        }
+                        if(mob.isMaxGroupSizeReached(groupSize))
+                            break;
                     }
                 }
             }
         }
     }
 
+    private static boolean canSpawnInChunk(ServerLevel level, LevelChunk chunk, int x, int z){
+        int chunkX = x >> 4, chunkZ = z >> 4;
+        return (chunkX == chunk.getPos().x && chunkZ == chunk.getPos().z) || level.canSpawnEntitiesInChunk(new ChunkPos(chunkX, chunkZ));
+    }
+
     /**
      * {@link NaturalSpawner#isValidSpawnPostitionForType(ServerLevel, MobCategory, StructureManager, ChunkGenerator, MobSpawnSettings.SpawnerData, BlockPos.MutableBlockPos, double)}
      */
-    private static boolean isValidSpawnPositionForType(ServerLevel level, MobCategory classification, StructureManager structureManager, ChunkGenerator chunkGenerator, MobSpawnSettings.SpawnerData spawners, BlockPos.MutableBlockPos pos){
-        EntityType<?> entityType = spawners.type();
-        if(entityType.getCategory() == MobCategory.MISC)
+    private static boolean isValidSpawnPositionForType(ServerLevel level, MobCategory category, StructureManager structureManager, ChunkGenerator generator, MobSpawnSettings.SpawnerData spawnData, BlockPos.MutableBlockPos pos, double nearestDistanceSqr){
+        EntityType<?> type = spawnData.type();
+        if(type.getCategory() == MobCategory.MISC)
             return false;
-
-        // removed the player distance check here
-
-        if(entityType.canSummon()
-            && NaturalSpawner.canSpawnMobAt(level, structureManager, chunkGenerator, classification, spawners, pos)
-            && SpawnPlacements.isSpawnPositionOk(entityType, level, pos)
-            && SpawnPlacements.checkSpawnRules(entityType, level, EntitySpawnReason.NATURAL, pos, level.random)){
-            return level.noCollision(entityType.getSpawnAABB(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D));
-        }
-
-        return false;
+        if(!type.canSpawnFarFromPlayer() && nearestDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance())
+            return false;
+        if(!type.canSummon() || !NaturalSpawner.canSpawnMobAt(level, structureManager, generator, category, spawnData, pos))
+            return false;
+        if(!SpawnPlacements.isSpawnPositionOk(type, level, pos))
+            return false;
+        if(!SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, level.random))
+            return false;
+        return level.noCollision(type.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
     }
 
     /**
-     * {@link NaturalSpawner.SpawnState#canSpawnForCategoryGlobal(MobCategory)}
+     * {@link NaturalSpawner#isValidPositionForMob(ServerLevel, Mob, double)}
      */
-    private static boolean canSpawnForCategory(NaturalSpawner.SpawnState densityManager, MobCategory classification, LevelAccessor world){
-        int spawnableChunks = Math.max(1, densityManager.getSpawnableChunkCount() / (17 * 17));
-        return densityManager.getMobCategoryCounts().getInt(classification) < classification.getMaxInstancesPerChunk() * spawnableChunks;
+    private static boolean isValidPositionForMob(ServerLevel level, Mob mob, double nearestDistanceSqr){
+        int despawnDistance = mob.getType().getCategory().getDespawnDistance();
+        if(nearestDistanceSqr > despawnDistance * despawnDistance && mob.removeWhenFarAway(nearestDistanceSqr))
+            return false;
+        return mob.checkSpawnRules(level, EntitySpawnReason.NATURAL) && mob.checkSpawnObstruction(level);
     }
 
+    /**
+     * {@link NaturalSpawner#getRandomPosWithin(net.minecraft.world.level.Level, LevelChunk)}
+     */
+    private static BlockPos getRandomPosWithin(ServerLevel level, LevelChunk chunk){
+        ChunkPos chunkPos = chunk.getPos();
+        int x = chunkPos.getMinBlockX() + level.random.nextInt(16);
+        int z = chunkPos.getMinBlockZ() + level.random.nextInt(16);
+        int topEmptyY = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) + 1;
+        int y = Mth.randomBetweenInclusive(level.random, level.getMinY(), topEmptyY);
+        return START_POS.set(x, y, z);
+    }
 }

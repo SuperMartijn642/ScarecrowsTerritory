@@ -18,7 +18,7 @@ public class ScarecrowsTerritory {
     public static final CreativeItemGroup GROUP = CreativeItemGroup.create("scarecrowsterritory", () -> ScarecrowType.PRIMITIVE.blocks.get(DyeColor.PURPLE).asItem());
 
     public ScarecrowsTerritory(){
-        ScarecrowTracker.registerListeners();
+        MobSpawningUtil.registerListeners();
 
         register();
         DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ScarecrowsTerritoryClient::register);

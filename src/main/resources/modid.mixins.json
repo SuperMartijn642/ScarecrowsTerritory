@@ -5,6 +5,9 @@
   "compatibilityLevel": "${mixin_compatibility_level}",
   "mixins": [
     "BaseSpawnerMixin",
+    "ChunkMapAccessor",
+    "LevelMixin",
+    "LocalMobCapCalculatorMixin",
     "MobMixin"
   ],
   "client": [],

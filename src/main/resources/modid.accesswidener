@@ -19,3 +19,5 @@ accessible method net/minecraft/world/level/NaturalSpawner getRandomSpawnMobAt (
 # NaturalSpawner$SpawnState
 accessible method net/minecraft/world/level/NaturalSpawner$SpawnState afterSpawn (Lnet/minecraft/world/entity/Mob;Lnet/minecraft/world/level/chunk/ChunkAccess;)V
 accessible method net/minecraft/world/level/NaturalSpawner$SpawnState canSpawn (Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/ChunkAccess;)Z
+# ServerChunkCache
+accessible field net/minecraft/server/level/ServerChunkCache spawnEnemies Z

@@ -37,6 +37,8 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock {
 
     public static final PropertyBool BOTTOM = PropertyBool.create("bottom");
     public static final PropertyEnum<EnumFacing> FACING = BlockHorizontal.FACING;
+    // Vanilla's default spawner player range
+    private static final int SPAWNER_RANGE = 16;
 
     private final ScarecrowType type;
 
@@ -69,27 +71,32 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock {
 
     @Override
     public IBlockState getStateForPlacement(World level, BlockPos pos, EnumFacing facing, float hitX, float hitY, float hitZ, int meta, EntityLivingBase placer, EnumHand hand){
-        if(this.type.is2BlocksHigh() && !level.isAirBlock(pos.up()))
+        if(this.type.is2BlocksHigh() && (pos.getY() >= level.getHeight() - 1 || !level.getBlockState(pos.up()).getBlock().isReplaceable(level, pos.up())))
             return null;
         return this.getDefaultState().withProperty(FACING, placer.getHorizontalFacing().getOpposite());
     }
 
     @Override
     public void onBlockPlacedBy(World level, BlockPos pos, IBlockState state, EntityLivingBase placer, ItemStack stack){
-        if(this.type.is2BlocksHigh() && !level.isAirBlock(pos))
+        if(this.type.is2BlocksHigh() && level.getBlockState(pos.up()).getBlock().isReplaceable(level, pos.up()))
             level.setBlockState(pos.up(), state.withProperty(BOTTOM, false));
     }
 
     @Override
     public void breakBlock(World level, BlockPos pos, IBlockState state){
-        if(this.type.is2BlocksHigh()){
+        // Don't remove the other half when the scarecrow only changed color
+        if(this.type.is2BlocksHigh() && !(level.getBlockState(pos).getBlock() instanceof ScarecrowBlock)){
             boolean bottom = state.getValue(BOTTOM);
             IBlockState state1 = level.getBlockState(bottom ? pos.up() : pos.down());
-            if(state1.getBlock() == state.getBlock() && state1.getValue(BOTTOM) != bottom)
+            if(isOtherHalf(state, state1))
                 level.setBlockState(bottom ? pos.up() : pos.down(),
                     Blocks.AIR.getDefaultState());
         }
         super.breakBlock(level, pos, state);
+    }
+
+    public static boolean isOtherHalf(IBlockState state, IBlockState otherState){
+        return otherState.getBlock() instanceof ScarecrowBlock && otherState.getValue(BOTTOM) != state.getValue(BOTTOM);
     }
 
     @Override
@@ -108,11 +115,11 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock {
         boolean passive = ScarecrowsTerritoryConfig.passiveMobSpawning.get();
 
         if(spawners && passive){
-            ITextComponent spawnerRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.loadSpawnerRange.get())).color(TextFormatting.GOLD).get();
+            ITextComponent spawnerRange = TextComponents.number(SPAWNER_RANGE).color(TextFormatting.GOLD).get();
             ITextComponent passiveRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.passiveMobRange.get())).color(TextFormatting.GOLD).get();
             info.accept(TextComponents.translation("scarecrowsterritory.primitive_scarecrow.info.both", spawnerRange, passiveRange).color(TextFormatting.GRAY).get());
         }else if(spawners){
-            ITextComponent spawnerRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.loadSpawnerRange.get())).color(TextFormatting.GOLD).get();
+            ITextComponent spawnerRange = TextComponents.number(SPAWNER_RANGE).color(TextFormatting.GOLD).get();
             info.accept(TextComponents.translation("scarecrowsterritory.primitive_scarecrow.info.spawners", spawnerRange).color(TextFormatting.GRAY).get());
         }else if(passive){
             ITextComponent passiveRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.passiveMobRange.get())).color(TextFormatting.GOLD).get();

@@ -1,5 +1,5 @@
 {
-  "scarecrowsterritory.block.brown_scarecrow": "Коричневый пугало",
+  "scarecrowsterritory.block.brown_scarecrow": "Коричневое пугало",
   "scarecrowsterritory.primitive_scarecrow.info.both": "Сохраняет рассадники в пределах %1$d блоков активированными и позволяет пассивным существам появляться в пределах %2$d.",
   "scarecrowsterritory.primitive_scarecrow.info.passive": "Позволяет пассивным существам появляться в пределах %1$d блоков.",
   "scarecrowsterritory.item_group": "Scarecrows' Territory",

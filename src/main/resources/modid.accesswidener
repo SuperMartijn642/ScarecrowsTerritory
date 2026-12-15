@@ -10,6 +10,8 @@ accessible field net/minecraft/world/level/BaseSpawner spin D
 accessible field net/minecraft/world/level/BaseSpawner spawnRange I
 accessible method net/minecraft/world/level/BaseSpawner delay (Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)V
 accessible method net/minecraft/world/level/BaseSpawner isNearPlayer (Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Z
+# ServerChunkCache
+accessible field net/minecraft/server/level/ServerChunkCache spawnEnemies Z
 # NaturalSpawner
 accessible field net/minecraft/world/level/NaturalSpawner SPAWNING_CATEGORIES [Lnet/minecraft/world/entity/MobCategory;
 accessible method net/minecraft/world/level/NaturalSpawner canSpawnMobAt (Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/chunk/ChunkGenerator;Lnet/minecraft/world/entity/MobCategory;Lnet/minecraft/world/level/biome/MobSpawnSettings$SpawnerData;Lnet/minecraft/core/BlockPos;)Z

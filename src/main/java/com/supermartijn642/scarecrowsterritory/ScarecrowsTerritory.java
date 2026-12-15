@@ -5,6 +5,7 @@ import com.supermartijn642.core.registry.GeneratorRegistrationHandler;
 import com.supermartijn642.core.registry.RegistrationHandler;
 import com.supermartijn642.scarecrowsterritory.generators.*;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.world.item.DyeColor;
 
 /**
@@ -16,7 +17,7 @@ public class ScarecrowsTerritory implements ModInitializer {
 
     @Override
     public void onInitialize(){
-        ScarecrowTracker.registerListeners();
+        ServerTickEvents.END_LEVEL_TICK.register(MobSpawningUtil::spawnMobs);
 
         register();
         registerGenerators();

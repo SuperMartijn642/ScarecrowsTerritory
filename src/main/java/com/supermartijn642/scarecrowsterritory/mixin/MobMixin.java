@@ -1,70 +1,37 @@
 package com.supermartijn642.scarecrowsterritory.mixin;
 
 import com.supermartijn642.scarecrowsterritory.ScarecrowTracker;
-import com.supermartijn642.scarecrowsterritory.ScarecrowsTerritoryConfig;
-import com.supermartijn642.scarecrowsterritory.extensions.ScarecrowMobExtension;
-import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.MobCategory;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
  * Created 25/03/2023 by SuperMartijn642
  */
 @Mixin(Mob.class)
-public class MobMixin implements ScarecrowMobExtension {
+public class MobMixin {
 
-    @Unique
-    private boolean scarecrowsterritory$spawnedByScarecrow = false;
-
-    @Inject(
-        method = "checkDespawn()V",
-        at = @At("HEAD"),
-        cancellable = true
+    @ModifyVariable(
+        method = "checkDespawn",
+        at = @At("STORE"),
+        ordinal = 0
     )
-    private void checkDespawnHead(CallbackInfo ci){
+    private double checkDespawn(double distanceSqr){
         //noinspection DataFlowIssue
         Mob mob = (Mob)(Object)this;
-        if((mob.level().getDifficulty() != Difficulty.PEACEFUL || !mob.shouldDespawnInPeaceful())
-            && !mob.isPersistenceRequired() && !mob.requiresCustomPersistence()){
-            if(!ScarecrowTracker.get(mob.level()).shouldEntityDespawn(mob)){
-                mob.setNoActionTime(0);
-                ci.cancel();
-            }
-        }
-    }
+        MobCategory category = mob.getType().getCategory();
+        int noDespawnDistance = category.getNoDespawnDistance();
+        if(distanceSqr <= noDespawnDistance * noDespawnDistance || mob.isPersistenceRequired() || mob.requiresCustomPersistence() || !mob.removeWhenFarAway(distanceSqr))
+            return distanceSqr;
+        ScarecrowTracker scarecrows = ScarecrowTracker.get(mob.level());
+        if(scarecrows.isEmpty())
+            return distanceSqr;
 
-    @Inject(
-        method = "checkDespawn()V",
-        at = @At("TAIL"),
-        cancellable = true
-    )
-    private void checkDespawnTail(CallbackInfo ci){
-        //noinspection DataFlowIssue
-        Mob mob = (Mob)(Object)this;
-        if(!((ScarecrowMobExtension)mob).scarecrowsterritory$wasSpawnedByScarecrow())
-            return;
-        Player entity = mob.level().getNearestPlayer(mob, -1.0);
-        if(entity == null && ScarecrowTracker.get(mob.level()).shouldEntityDespawn(mob)){
-            if(mob.removeWhenFarAway(ScarecrowsTerritoryConfig.passiveMobRange.get() * ScarecrowsTerritoryConfig.passiveMobRange.get())){
-                mob.discard();
-                ci.cancel();
-            }else
-                mob.setNoActionTime(0);
-        }
-    }
-
-    @Override
-    public void scarecrowsterritory$setSpawnedByScarecrow(){
-        this.scarecrowsterritory$spawnedByScarecrow = true;
-    }
-
-    @Override
-    public boolean scarecrowsterritory$wasSpawnedByScarecrow(){
-        return this.scarecrowsterritory$spawnedByScarecrow;
+        // Beyond the despawn distance a scarecrow can prevent an instant despawn, otherwise only the no despawn distance matters
+        int despawnDistance = category.getDespawnDistance();
+        int searchDistance = distanceSqr > despawnDistance * despawnDistance ? despawnDistance : noDespawnDistance;
+        return Math.min(distanceSqr, scarecrows.nearestDistanceSqr(mob.getX(), mob.getY(), mob.getZ(), searchDistance));
     }
 }

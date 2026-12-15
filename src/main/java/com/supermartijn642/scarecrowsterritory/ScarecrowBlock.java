@@ -44,6 +44,8 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, Sim
     public static final BooleanProperty BOTTOM = BooleanProperty.create("bottom");
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    // Vanilla's default spawner player range
+    private static final int SPAWNER_RANGE = 16;
 
     private final ScarecrowType type;
 
@@ -74,15 +76,17 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, Sim
 
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext context){
-        if(this.type.is2BlocksHigh() && !context.getLevel().isEmptyBlock(context.getClickedPos().above()) && context.getLevel().getBlockState(context.getClickedPos().above()).getBlock() != Blocks.WATER)
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        if(this.type.is2BlocksHigh() && (level.isOutsideBuildHeight(pos.above()) || !level.getBlockState(pos.above()).canBeReplaced(context)))
             return null;
-        FluidState fluidState = context.getLevel().getFluidState(context.getClickedPos());
+        FluidState fluidState = level.getFluidState(pos);
         return this.defaultBlockState().setValue(FACING, context.getHorizontalDirection().getOpposite()).setValue(WATERLOGGED, fluidState.getType() == Fluids.WATER);
     }
 
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack){
-        if(this.type.is2BlocksHigh() && !level.isEmptyBlock(pos) && level.getBlockState(pos).getBlock() != Blocks.WATER){
+        if(this.type.is2BlocksHigh() && level.getBlockState(pos.above()).canBeReplaced()){
             FluidState fluidState = level.getFluidState(pos.above());
             level.setBlockAndUpdate(pos.above(), state.setValue(BOTTOM, false).setValue(WATERLOGGED, fluidState.getType() == Fluids.WATER));
         }
@@ -90,14 +94,19 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, Sim
 
     @Override
     protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean isMoving){
-        if(this.type.is2BlocksHigh()){
+        // Don't remove the other half when the scarecrow only changed color
+        if(this.type.is2BlocksHigh() && !(level.getBlockState(pos).getBlock() instanceof ScarecrowBlock)){
             boolean bottom = state.getValue(BOTTOM);
             BlockState state1 = level.getBlockState(bottom ? pos.above() : pos.below());
-            if(state1.getBlock() == state.getBlock() && state1.getValue(BOTTOM) != bottom)
+            if(isOtherHalf(state, state1))
                 level.setBlockAndUpdate(bottom ? pos.above() : pos.below(),
                     state1.getValue(WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState());
         }
         super.affectNeighborsAfterRemoval(state, level, pos, isMoving);
+    }
+
+    public static boolean isOtherHalf(BlockState state, BlockState otherState){
+        return otherState.getBlock() instanceof ScarecrowBlock && otherState.getValue(BOTTOM) != state.getValue(BOTTOM);
     }
 
     @Override
@@ -117,9 +126,19 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, Sim
 
     @Override
     protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess tickAccess, BlockPos pos, Direction direction, BlockPos neighborPos, BlockState neighborState, RandomSource random){
+        // Check for a missing other half in the next tick, as the top half is only placed after the bottom half
+        if(this.type.is2BlocksHigh() && direction == (state.getValue(BOTTOM) ? Direction.UP : Direction.DOWN) && !isOtherHalf(state, neighborState))
+            tickAccess.scheduleTick(pos, this, 1);
         if(state.getValue(WATERLOGGED))
             tickAccess.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         return super.updateShape(state, level, tickAccess, pos, direction, neighborPos, neighborState, random);
+    }
+
+    @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random){
+        // Remove the half when the other half is missing
+        if(this.type.is2BlocksHigh() && !isOtherHalf(state, level.getBlockState(state.getValue(BOTTOM) ? pos.above() : pos.below())))
+            level.setBlockAndUpdate(pos, state.getValue(WATERLOGGED) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState());
     }
 
     @Override
@@ -128,11 +147,11 @@ public class ScarecrowBlock extends BaseBlock implements EntityHoldingBlock, Sim
         boolean passive = ScarecrowsTerritoryConfig.passiveMobSpawning.get();
 
         if(spawners && passive){
-            Component spawnerRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.loadSpawnerRange.get())).color(ChatFormatting.GOLD).get();
+            Component spawnerRange = TextComponents.number(SPAWNER_RANGE).color(ChatFormatting.GOLD).get();
             Component passiveRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.passiveMobRange.get())).color(ChatFormatting.GOLD).get();
             info.accept(TextComponents.translation("scarecrowsterritory.primitive_scarecrow.info.both", spawnerRange, passiveRange).color(ChatFormatting.GRAY).get());
         }else if(spawners){
-            Component spawnerRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.loadSpawnerRange.get())).color(ChatFormatting.GOLD).get();
+            Component spawnerRange = TextComponents.number(SPAWNER_RANGE).color(ChatFormatting.GOLD).get();
             info.accept(TextComponents.translation("scarecrowsterritory.primitive_scarecrow.info.spawners", spawnerRange).color(ChatFormatting.GRAY).get());
         }else if(passive){
             Component passiveRange = TextComponents.number(Math.round(ScarecrowsTerritoryConfig.passiveMobRange.get())).color(ChatFormatting.GOLD).get();

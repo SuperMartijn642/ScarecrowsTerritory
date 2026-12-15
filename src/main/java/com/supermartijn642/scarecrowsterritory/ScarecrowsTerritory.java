@@ -5,7 +5,9 @@ import com.supermartijn642.core.item.CreativeItemGroup;
 import com.supermartijn642.core.registry.GeneratorRegistrationHandler;
 import com.supermartijn642.core.registry.RegistrationHandler;
 import com.supermartijn642.scarecrowsterritory.generators.*;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.DyeColor;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
@@ -17,7 +19,10 @@ public class ScarecrowsTerritory {
     public static final CreativeItemGroup GROUP = CreativeItemGroup.create("scarecrowsterritory", () -> ScarecrowType.PRIMITIVE.blocks.get(DyeColor.PURPLE).asItem());
 
     public ScarecrowsTerritory(){
-        ScarecrowTracker.registerListeners();
+        TickEvent.LevelTickEvent.Post.BUS.addListener(e -> {
+            if(e.level() instanceof ServerLevel level)
+                MobSpawningUtil.spawnMobs(level);
+        });
 
         register();
         if(CommonUtils.getEnvironmentSide().isClient())

@@ -2,7 +2,11 @@
   "replace": false,
   "values": [
     {
-      "id": "scarecrowsterritory:red_scarecrow",
+      "id": "scarecrowsterritory:brown_scarecrow",
+      "required": true
+    },
+    {
+      "id": "scarecrowsterritory:gray_scarecrow",
       "required": true
     },
     {
@@ -14,31 +18,7 @@
       "required": true
     },
     {
-      "id": "scarecrowsterritory:brown_scarecrow",
-      "required": true
-    },
-    {
-      "id": "scarecrowsterritory:orange_scarecrow",
-      "required": true
-    },
-    {
-      "id": "scarecrowsterritory:blue_scarecrow",
-      "required": true
-    },
-    {
-      "id": "scarecrowsterritory:white_scarecrow",
-      "required": true
-    },
-    {
-      "id": "scarecrowsterritory:magenta_scarecrow",
-      "required": true
-    },
-    {
-      "id": "scarecrowsterritory:gray_scarecrow",
-      "required": true
-    },
-    {
-      "id": "scarecrowsterritory:black_scarecrow",
+      "id": "scarecrowsterritory:green_scarecrow",
       "required": true
     },
     {
@@ -46,7 +26,11 @@
       "required": true
     },
     {
-      "id": "scarecrowsterritory:yellow_scarecrow",
+      "id": "scarecrowsterritory:blue_scarecrow",
+      "required": true
+    },
+    {
+      "id": "scarecrowsterritory:orange_scarecrow",
       "required": true
     },
     {
@@ -54,15 +38,31 @@
       "required": true
     },
     {
-      "id": "scarecrowsterritory:green_scarecrow",
-      "required": true
-    },
-    {
       "id": "scarecrowsterritory:light_blue_scarecrow",
       "required": true
     },
     {
+      "id": "scarecrowsterritory:magenta_scarecrow",
+      "required": true
+    },
+    {
+      "id": "scarecrowsterritory:yellow_scarecrow",
+      "required": true
+    },
+    {
+      "id": "scarecrowsterritory:white_scarecrow",
+      "required": true
+    },
+    {
       "id": "scarecrowsterritory:cyan_scarecrow",
+      "required": true
+    },
+    {
+      "id": "scarecrowsterritory:red_scarecrow",
+      "required": true
+    },
+    {
+      "id": "scarecrowsterritory:black_scarecrow",
       "required": true
     }
   ]

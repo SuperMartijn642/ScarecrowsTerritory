@@ -1,4 +1,4 @@
-// 1.20.4	2026-12-16T02:56:53.1341714	Core Lib Generators
+// 1.20.4	2026-12-16T04:37:31.490523	Core Lib Generators
 1e97a1ddd67633119639a6dfb3f98df293bc6713 assets/minecraft/atlases/blocks.json
 ed53b141868f4b42d3f40f268bb46449335f75b3 assets/scarecrowsterritory/blockstates/black_scarecrow.json
 351ed9527e7d16928b8addbc3e9bf6b433f48d8d assets/scarecrowsterritory/blockstates/blue_scarecrow.json
@@ -65,8 +65,8 @@ f1bf16bc2d5165cd6eae795daa649d933b694e08 assets/scarecrowsterritory/models/item/
 b7057d7a9aefdad4bf0a1187e696c16151621ba1 assets/scarecrowsterritory/models/item/red_scarecrow.json
 3049a0a074b2e9aac758304c53d7aecabf28f73c assets/scarecrowsterritory/models/item/white_scarecrow.json
 8423822f19ecfd5602625066deb1dc49c1e49edf assets/scarecrowsterritory/models/item/yellow_scarecrow.json
-b02dcd805ba582f89d919f86a2f1fafbfb8c6ed2 data/alexsmobs/tags/blocks/crow_fears.json
-8f8b476fa05ae31daace117da15e5358bc049231 data/minecraft/tags/blocks/mineable/axe.json
+b37eb7fbefd87dc8a39f09f2fd4f07c93ebf2968 data/alexsmobs/tags/blocks/crow_fears.json
+a05b6274c467ce70537029f4276bd392b7ec2817 data/minecraft/tags/blocks/mineable/axe.json
 2ff508b9c7b47bc313a9e0e0a92817bd6cd5a676 data/scarecrowsterritory/advancements/recipes/misc/black_scarecrow.json
 91b2adc74faf4b12bd82d39a7ce256730df51560 data/scarecrowsterritory/advancements/recipes/misc/blue_scarecrow.json
 f2320037a5479688d56fee40c416efde6c8e146e data/scarecrowsterritory/advancements/recipes/misc/brown_scarecrow.json
@@ -117,4 +117,4 @@ e1a6dceb373944f0cdfd083dc627453695e13a92 data/scarecrowsterritory/recipes/light_
 526198c9e32def027ee9e013dfc3dd26fb6688c3 data/scarecrowsterritory/recipes/scarecrow.json
 6d17efa125bf8b0fd910c7a77ff504356cb670d8 data/scarecrowsterritory/recipes/white_scarecrow.json
 76c3d12ada47baffa59b2edd83f00524ddcf8136 data/scarecrowsterritory/recipes/yellow_scarecrow.json
-cd211eec033197bb7d736f785e61e3691bee711d data/scarecrowsterritory/tags/items/primitive_scarecrows.json
+ea2cb04291295f157825343904c25d64504f1676 data/scarecrowsterritory/tags/items/primitive_scarecrows.json

@@ -1,3 +1,23 @@
+### Scarecrows' Territory 1.2.0
+- Scarecrows now act like players for spawners, mob spawning and despawning
+- Scarecrows now keep spawners active within the spawner's own player range
+- Mobs near a scarecrow now despawn by the same distances as near a player
+- Scarecrow spawning areas are now cubes instead of spheres
+- Added a configurable mob cap per mob category for each scarecrow
+- Added Korean translations (thanks to kirito5572!)
+- Added Japanese translations (thanks to EndilCrafter!)
+- Increased minimum Forge version to 14.23.5.2847
+- Improved performance with many scarecrows or mobs
+- Fixed Brazilian Portuguese, Simplified Chinese and Russian translations
+- Fixed mobs spawning outside a scarecrow's range
+- Fixed scarecrows not spawning mobs while no player is in the dimension
+- Fixed spawners moved by other mods not being kept active
+- Fixed spawners running faster with several scarecrows nearby
+- Fixed mobs spawned by scarecrows despawning when they shouldn't
+- Fixed scarecrows destroyed by explosions or commands still spawning mobs
+- Fixed half scarecrows being placed at the build limit
+- Fixed scarecrows being dyeable in adventure mode
+
 ### Scarecrows' Territory 1.1.12a
 - Fixed scarecrow tracker allowing entities outside scarecrow range to despawn when they shouldn't
 

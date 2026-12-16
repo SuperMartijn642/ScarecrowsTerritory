@@ -1,11 +1,11 @@
 {
   "variants": {
-    "bottom=false,facing=north": {
-      "model": "scarecrowsterritory:block/yellow_scarecrow_top"
+    "bottom=true,facing=north": {
+      "model": "scarecrowsterritory:block/yellow_scarecrow_bottom"
     },
-    "bottom=false,facing=east": {
-      "model": "scarecrowsterritory:block/yellow_scarecrow_top",
-      "y": 90
+    "bottom=true,facing=south": {
+      "model": "scarecrowsterritory:block/yellow_scarecrow_bottom",
+      "y": 180
     },
     "bottom=true,facing=west": {
       "model": "scarecrowsterritory:block/yellow_scarecrow_bottom",
@@ -15,20 +15,20 @@
       "model": "scarecrowsterritory:block/yellow_scarecrow_bottom",
       "y": 90
     },
-    "bottom=true,facing=south": {
-      "model": "scarecrowsterritory:block/yellow_scarecrow_bottom",
+    "bottom=false,facing=north": {
+      "model": "scarecrowsterritory:block/yellow_scarecrow_top"
+    },
+    "bottom=false,facing=south": {
+      "model": "scarecrowsterritory:block/yellow_scarecrow_top",
       "y": 180
     },
     "bottom=false,facing=west": {
       "model": "scarecrowsterritory:block/yellow_scarecrow_top",
       "y": 270
     },
-    "bottom=false,facing=south": {
+    "bottom=false,facing=east": {
       "model": "scarecrowsterritory:block/yellow_scarecrow_top",
-      "y": 180
-    },
-    "bottom=true,facing=north": {
-      "model": "scarecrowsterritory:block/yellow_scarecrow_bottom"
+      "y": 90
     }
   }
 }

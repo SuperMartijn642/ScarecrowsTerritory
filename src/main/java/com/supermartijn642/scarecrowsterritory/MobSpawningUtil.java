@@ -148,7 +148,7 @@ public class MobSpawningUtil {
                         if(spawnState != null)
                             spawnState.afterSpawn(mob, chunk);
                         scarecrows.onMobSpawned(scarecrow, mob, spawnState != null);
-                        if(clusterSize >= ForgeEventFactory.getMaxSpawnPackSize(mob))
+                        if(clusterSize >= mob.getMaxSpawnClusterSize())
                             return;
 
                         if(mob.isMaxGroupSizeReached(groupSize))

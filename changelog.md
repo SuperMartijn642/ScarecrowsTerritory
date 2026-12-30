@@ -1,3 +1,6 @@
+### Scarecrows' Territory 1.2.0.1
+- Fixed crash when mobs spawn near scarecrows with Forge 67.0.6 and newer
+
 ### Scarecrows' Territory 1.2.0
 - Scarecrows now act like players for spawners, mob spawning and despawning
 - Scarecrows now keep spawners active within the spawner's own player range

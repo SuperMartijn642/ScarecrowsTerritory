@@ -1,3 +1,6 @@
+### Scarecrows' Territory 1.2.0.1
+- Fixed crash on startup with MixinBooter 10.7 and older
+
 ### Scarecrows' Territory 1.2.0
 - Scarecrows now act like players for spawners, mob spawning and despawning
 - Scarecrows now keep spawners active within the spawner's own player range
